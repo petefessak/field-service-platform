@@ -9,6 +9,16 @@ export const createVisitSchema = z.object({
 });
 export type CreateVisitInput = z.infer<typeof createVisitSchema>;
 
+/** Dispatch board moves: another tech, another time, or back to "not scheduled" (null). */
+export const moveVisitSchema = z
+  .object({
+    workerId: z.string().uuid().optional(),
+    scheduledStart: z.coerce.date().nullable().optional(),
+    scheduledEnd: z.coerce.date().nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Nothing to change.' });
+export type MoveVisitInput = z.infer<typeof moveVisitSchema>;
+
 const position = {
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),

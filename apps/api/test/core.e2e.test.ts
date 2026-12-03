@@ -82,3 +82,44 @@ describe('accounts, sites and tickets', () => {
     expect(res.body.items.map((t: { title: string }) => t.title)).toEqual(['Two']);
   });
 });
+
+describe('moving visits on the dispatch board', () => {
+  it('reassigns and reschedules until someone checks in', async () => {
+    const prisma2 = prisma;
+    const dispatcher = await makeStaff(prisma2, 'DISPATCHER');
+    const h = { 'x-staff-id': dispatcher.id };
+    const srv = app.getHttpServer();
+    const account = await request(srv).post('/api/accounts').set(h).send({ name: 'Acme' }).expect(201);
+    const ticket = await request(srv).post('/api/tickets').set(h).send({ accountId: account.body.id, title: 'Leak' }).expect(201);
+    const [a, b] = await Promise.all(['Ann', 'Ben'].map((name) => prisma2.worker.create({ data: { name, type: 'EMPLOYEE' } })));
+    const start = new Date('2026-12-04T14:00:00Z');
+    const visit = await request(srv)
+      .post(`/api/tickets/${ticket.body.id}/visits`)
+      .set(h)
+      .send({ workerId: a.id, scheduledStart: start.toISOString(), scheduledEnd: new Date('2026-12-04T16:00:00Z').toISOString() })
+      .expect(201);
+
+    const moved = await request(srv)
+      .patch(`/api/visits/${visit.body.id}`)
+      .set(h)
+      .send({ workerId: b.id, scheduledStart: '2026-12-04T18:00:00Z' })
+      .expect(200);
+    expect(moved.body).toMatchObject({ workerId: b.id, scheduledStart: '2026-12-04T18:00:00.000Z', scheduledEnd: '2026-12-04T20:00:00.000Z' });
+    expect(await prisma2.auditLog.count({ where: { action: 'visit.move', entityId: visit.body.id } })).toBe(1);
+
+    const unscheduled = await request(srv).patch(`/api/visits/${visit.body.id}`).set(h).send({ scheduledStart: null }).expect(200);
+    expect(unscheduled.body).toMatchObject({ scheduledStart: null, scheduledEnd: null });
+
+    await request(srv).patch(`/api/visits/${visit.body.id}`).set(h).send({}).expect(400);
+    const tech = await makeStaff(prisma2, 'TECH');
+    await request(srv).patch(`/api/visits/${visit.body.id}`).set({ 'x-staff-id': tech.id }).send({ workerId: a.id }).expect(403);
+
+    await request(srv)
+      .post(`/api/visits/${visit.body.id}/check-in`)
+      .set(h)
+      .send({ kind: 'TRAVEL', channel: 'OFFICE', at: new Date(Date.now() - 60_000).toISOString() })
+      .expect(201);
+    const refused = await request(srv).patch(`/api/visits/${visit.body.id}`).set(h).send({ workerId: a.id }).expect(409);
+    expect(refused.body.message).toContain('already checked in');
+  });
+});

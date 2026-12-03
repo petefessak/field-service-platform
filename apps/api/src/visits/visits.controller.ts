@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -17,6 +18,8 @@ import { PrismaService } from '../common/prisma.service';
 import { ZodPipe } from '../common/zod.pipe';
 import {
   CreateVisitInput,
+  MoveVisitInput,
+  moveVisitSchema,
   createVisitSchema,
   EndSegmentInput,
   endSegmentSchema,
@@ -92,6 +95,47 @@ export class VisitsController {
           },
         },
       },
+    });
+  }
+
+  /**
+   * Dispatch board drag and drop: move a visit to another tech or time, or unschedule it.
+   * Only before anyone has checked in: once time is recorded, the visit belongs to that worker.
+   */
+  @Patch('visits/:id')
+  @Roles('DISPATCHER')
+  async move(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(moveVisitSchema)) body: MoveVisitInput, @CurrentStaff() staff: StaffUser) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${id} FOR UPDATE`;
+      const visit = await tx.visit.findUnique({ where: { id }, include: { _count: { select: { segments: true } } } });
+      if (!visit) throw new NotFoundException('Visit not found.');
+      if (visit.closedAt) throw new ConflictException({ code: 'VISIT_CLOSED', message: 'This visit is finished and can no longer be moved.' });
+      if (visit._count.segments > 0) {
+        throw new ConflictException({ code: 'VISIT_STARTED', message: 'Someone already checked in on this visit, so it can no longer be moved. Schedule a new visit instead.' });
+      }
+      // Keep the planned length when only the start moves.
+      let scheduledEnd = body.scheduledEnd;
+      if (scheduledEnd === undefined && body.scheduledStart !== undefined && visit.scheduledStart && visit.scheduledEnd) {
+        scheduledEnd = body.scheduledStart ? new Date(body.scheduledStart.getTime() + (visit.scheduledEnd.getTime() - visit.scheduledStart.getTime())) : null;
+      }
+      const updated = await tx.visit.update({
+        where: { id },
+        data: { workerId: body.workerId, scheduledStart: body.scheduledStart, scheduledEnd },
+        include: { worker: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: staff.id,
+          action: 'visit.move',
+          entity: 'Visit',
+          entityId: id,
+          data: {
+            from: { workerId: visit.workerId, scheduledStart: visit.scheduledStart?.toISOString() ?? null },
+            to: { workerId: updated.workerId, scheduledStart: updated.scheduledStart?.toISOString() ?? null },
+          },
+        },
+      });
+      return updated;
     });
   }
 
