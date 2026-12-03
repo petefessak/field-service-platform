@@ -4,13 +4,15 @@ import { AccountsController } from './accounts/accounts.controller';
 import { StaffAuthGuard } from './common/auth';
 import { DomainErrorFilter } from './common/errors.filter';
 import { PrismaService } from './common/prisma.service';
+import { TokenVerifier } from './common/token-verifier';
 import { HealthController } from './health.controller';
+import { MeController } from './me.controller';
 import { TicketsController } from './tickets/tickets.controller';
 import { VisitsController } from './visits/visits.controller';
 import { VisitsService } from './visits/visits.service';
 
 @Module({
-  controllers: [HealthController, AccountsController, TicketsController, VisitsController],
-  providers: [PrismaService, StaffAuthGuard, VisitsService, { provide: APP_FILTER, useClass: DomainErrorFilter }],
+  controllers: [HealthController, MeController, AccountsController, TicketsController, VisitsController],
+  providers: [PrismaService, TokenVerifier, StaffAuthGuard, VisitsService, { provide: APP_FILTER, useClass: DomainErrorFilter }],
 })
 export class AppModule {}

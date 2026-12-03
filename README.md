@@ -17,13 +17,27 @@ Research and architecture: see the project research doc.
 
 ```bash
 pnpm install
-docker compose up -d postgres          # or any PostgreSQL 16
+docker compose up -d                   # PostgreSQL + Keycloak (staff realm imported on first start)
 cp apps/api/.env.example apps/api/.env # set DATABASE_URL
 cd apps/api
 npx prisma migrate deploy
-pnpm db:seed                           # prints x-staff-id values for demo users
-AUTH_MODE=dev pnpm dev                 # API on http://localhost:3000/api
+pnpm db:seed                           # demo users; prints x-staff-id values for dev mode
+pnpm dev                               # API on http://localhost:3000/api, Keycloak sign-in
 ```
+
+Keycloak admin console: http://localhost:8080 (admin / admin, local only).
+`scripts/keycloak-smoke.sh` signs a throwaway user in through the real Keycloak and calls `/api/me`.
+
+## Sign-in
+
+- Staff sign in through Keycloak (realm `staff`, `infra/keycloak/staff-realm.json`): office app client `office-web`,
+  mobile client `tech-mobile`, both browser sign-in with PKCE; tokens carry audience `platform-api`.
+- Realm policy: 12+ character passwords, lockout after 5 failed attempts, verified email required,
+  no self-registration, 5-minute access tokens, 8-hour idle session.
+- Access is by invitation: an admin creates the staff record with an email and role. The first sign-in with
+  that verified email links the Keycloak account. A Keycloak account alone gets no access, and roles are
+  managed in the platform, not in Keycloak.
+- `AUTH_MODE=dev` (tests and local work only) accepts an `x-staff-id` header instead.
 
 Tests: `pnpm -r test` (API tests need a `platform_test` database; set `TEST_DATABASE_URL` to override).
 
@@ -39,7 +53,9 @@ Tests: `pnpm -r test` (API tests need a `platform_test` database; set `TEST_DATA
 
 ## Not done yet (by phase)
 
-- Sign-in: the API accepts an `x-staff-id` header only when `AUTH_MODE=dev`; Keycloak (OpenID Connect) replaces it.
+- Production Keycloak: HTTPS, its own database, email server for verification and password resets,
+  optional two-factor; portal realm for customers; SAML/OIDC clients for ScreenConnect, ownCloud and Yeastar.
+- Admin screen to invite staff (today: insert a StaffUser row with email and role).
 - Integration hub worker that actually sends queued ServiceChannel calls (events are queued and tested, not sent).
 - Contracts, items, assets and charges endpoints; QuickBooks Online sync; email-to-ticket; RangerMSP migration.
 - Web app, mobile app, intranet, portal.

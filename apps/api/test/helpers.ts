@@ -8,7 +8,7 @@ export const TEST_DB =
 
 export async function makeApp(): Promise<{ app: INestApplication; prisma: PrismaClient }> {
   process.env.DATABASE_URL = TEST_DB;
-  process.env.AUTH_MODE = 'dev';
+  process.env.AUTH_MODE = process.env.AUTH_MODE === 'keycloak' ? 'keycloak' : 'dev';
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();
   app.setGlobalPrefix('api');

@@ -7,13 +7,17 @@ services:
       POSTGRES_DB: platform
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
-  # Identity provider for staff and portal logins (phase 1b). Not wired to the API yet.
+  # Identity provider for staff logins (and later portal logins and single sign-on to
+  # ScreenConnect, ownCloud and Yeastar). The "staff" realm is imported on first start.
+  # start-dev is for local use only; production runs `start` behind HTTPS with its own database.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
-    command: start-dev
+    image: keycloak/keycloak:26.0
+    command: start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
     ports: ["8080:8080"]
+    volumes:
+      - ./infra/keycloak/staff-realm.json:/opt/keycloak/data/import/staff-realm.json:ro
 volumes:
   pgdata:
