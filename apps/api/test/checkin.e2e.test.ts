@@ -236,3 +236,37 @@ describe('ServiceChannel outbox', () => {
     expect(await prisma.integrationEvent.count()).toBe(0);
   });
 });
+
+describe('dispatch board and workers', () => {
+  it('lists visits in a date range, plus anyone currently checked in', async () => {
+    const { tech, visit, worker, ticket } = await setup();
+    const srv = app.getHttpServer();
+    await prisma.visit.update({ where: { id: visit.id }, data: { scheduledStart: new Date('2026-12-01T14:00:00Z') } });
+    const tomorrow = await request(srv)
+      .post(`/api/tickets/${ticket.id}/visits`)
+      .set(as(dispatcher))
+      .send({ workerId: worker.id, scheduledStart: '2026-12-04T14:00:00Z' })
+      .expect(201);
+
+    const day = await request(srv).get('/api/visits?from=2026-12-04T00:00:00Z&to=2026-12-05T00:00:00Z').set(as(dispatcher)).expect(200);
+    expect(day.body.map((v: { id: string }) => v.id)).toEqual([tomorrow.body.id]);
+
+    // The Dec 1 visit shows up once its tech is on the road.
+    await request(srv).post(`/api/visits/${visit.id}/check-in`).set(as(tech)).send({ kind: 'TRAVEL' }).expect(201);
+    const again = await request(srv).get('/api/visits?from=2026-12-04T00:00:00Z&to=2026-12-05T00:00:00Z').set(as(dispatcher)).expect(200);
+    expect(again.body.map((v: { id: string }) => v.id).sort()).toEqual([tomorrow.body.id, visit.id].sort());
+    expect(again.body[0].ticket.account.name).toBe('Acme Retail');
+  });
+
+  it('refuses a range over 31 days', async () => {
+    await request(app.getHttpServer()).get('/api/visits?from=2026-01-01&to=2026-03-01').set(as(dispatcher)).expect(400);
+  });
+
+  it('adds a WorkMarket contractor and lists workers by type', async () => {
+    const srv = app.getHttpServer();
+    await request(srv).post('/api/workers').set(as(dispatcher)).send({ name: 'Chris Contractor', type: 'CONTRACTOR', workMarketUserId: 'wm-123' }).expect(201);
+    await prisma.worker.create({ data: { name: 'Erin Employee', type: 'EMPLOYEE' } });
+    const res = await request(srv).get('/api/workers?type=CONTRACTOR').set(as(dispatcher)).expect(200);
+    expect(res.body.map((w: { name: string }) => w.name)).toEqual(['Chris Contractor']);
+  });
+});

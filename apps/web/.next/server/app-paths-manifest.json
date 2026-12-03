@@ -1,0 +1,12 @@
+{
+  "/_not-found/page": "app/_not-found/page.js",
+  "/accounts/[id]/page": "app/accounts/[id]/page.js",
+  "/accounts/page": "app/accounts/page.js",
+  "/auth/callback/page": "app/auth/callback/page.js",
+  "/dispatch/page": "app/dispatch/page.js",
+  "/page": "app/page.js",
+  "/tickets/[id]/page": "app/tickets/[id]/page.js",
+  "/tickets/new/page": "app/tickets/new/page.js",
+  "/tickets/page": "app/tickets/page.js",
+  "/workers/page": "app/workers/page.js"
+}

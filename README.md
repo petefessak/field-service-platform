@@ -10,7 +10,7 @@ Research and architecture: see the project research doc.
 | --- | --- | --- |
 | `packages/shared` | Business rules shared by API, web and mobile: check-in rules, geofence, billing rounding, ServiceChannel check-in mapping | Done, unit tested |
 | `apps/api` | Server (NestJS, Prisma, PostgreSQL): accounts, sites, tickets, visits, travel and on-site check-in/out, draft charges, integration outbox | Phase 1, tested against PostgreSQL |
-| `apps/web` | Office app, intranet, customer portal (Next.js) | Not started |
+| `apps/web` | Office app (Next.js): tickets, dispatch board, accounts and sites, techs and contractors. Intranet and portal come later | Office screens done |
 | `apps/mobile` | Offline tech app (React Native) | Not started |
 
 ## Run locally
@@ -24,6 +24,16 @@ npx prisma migrate deploy
 pnpm db:seed                           # demo users; prints x-staff-id values for dev mode
 pnpm dev                               # API on http://localhost:3000/api, Keycloak sign-in
 ```
+
+Office app, in a second terminal:
+
+```bash
+cp apps/web/.env.example apps/web/.env.local
+cd apps/web && pnpm dev                # http://localhost:3001
+```
+
+For a quick look without Keycloak, run the API with `AUTH_MODE=dev`, set `NEXT_PUBLIC_AUTH_MODE=dev`
+in `apps/web/.env.local`, and paste an `x-staff-id` from the seed output on the sign-in screen.
 
 Keycloak admin console: http://localhost:8080 (admin / admin, local only).
 `scripts/keycloak-smoke.sh` signs a throwaway user in through the real Keycloak and calls `/api/me`.
@@ -58,4 +68,5 @@ Tests: `pnpm -r test` (API tests need a `platform_test` database; set `TEST_DATA
 - Admin screen to invite staff (today: insert a StaffUser row with email and role).
 - Integration hub worker that actually sends queued ServiceChannel calls (events are queued and tested, not sent).
 - Contracts, items, assets and charges endpoints; QuickBooks Online sync; email-to-ticket; RangerMSP migration.
-- Web app, mobile app, intranet, portal.
+- Office app: invoices and charge approval, contracts, reports, admin settings, attachments and signatures.
+- Mobile app, intranet, portal.

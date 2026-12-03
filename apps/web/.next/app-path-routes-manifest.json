@@ -1,0 +1,12 @@
+{
+  "/_not-found/page": "/_not-found",
+  "/accounts/[id]/page": "/accounts/[id]",
+  "/accounts/page": "/accounts",
+  "/auth/callback/page": "/auth/callback",
+  "/dispatch/page": "/dispatch",
+  "/page": "/",
+  "/tickets/[id]/page": "/tickets/[id]",
+  "/tickets/new/page": "/tickets/new",
+  "/tickets/page": "/tickets",
+  "/workers/page": "/workers"
+}

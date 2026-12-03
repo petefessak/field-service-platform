@@ -1,0 +1,126 @@
+export type Role = 'ADMIN' | 'DISPATCHER' | 'BILLING' | 'TECH' | 'READ_ONLY';
+export type TicketStatus =
+  | 'NEW'
+  | 'SCHEDULED'
+  | 'IN_PROGRESS'
+  | 'WAITING_PARTS'
+  | 'WAITING_QUOTE'
+  | 'RETURN_VISIT'
+  | 'COMPLETED'
+  | 'CANCELLED';
+export type Priority = 'IMMEDIATE' | 'HIGH' | 'NORMAL' | 'LOW';
+export type SegmentKind = 'TRAVEL' | 'ONSITE';
+export type VisitOutcome = 'CONTINUING' | 'COMPLETED' | 'RETURN_NEEDED' | 'PARTS_ON_ORDER' | 'WAITING_FOR_QUOTE' | 'CANCELLED';
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  workerId: string | null;
+}
+export interface Site {
+  id: string;
+  accountId: string;
+  name: string;
+  address1?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zip?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  geofenceEnabled: boolean;
+  geofenceRadiusMeters: number;
+  serviceChannelLocationId?: number | null;
+  active: boolean;
+}
+export interface Account {
+  id: string;
+  number: number;
+  name: string;
+  kind: 'CUSTOMER' | 'VENDOR' | 'LEAD';
+  status: 'ACTIVE' | 'INACTIVE';
+  email?: string | null;
+  phone?: string | null;
+  address1?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zip?: string | null;
+  notes?: string | null;
+  serviceChannelSubscriberId?: number | null;
+  serviceChannelPermission?: 'XML' | 'GPS' | 'BOTH' | null;
+  sites?: Site[];
+}
+export interface Worker {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  type: 'EMPLOYEE' | 'CONTRACTOR';
+  active: boolean;
+  workMarketUserId?: string | null;
+}
+export interface Segment {
+  id: string;
+  kind: SegmentKind;
+  startedAt: string;
+  endedAt: string | null;
+  outsideGeofence: boolean;
+  startDistanceMeters: number | null;
+  enteredVia: 'MOBILE_APP' | 'OFFICE' | 'WORKMARKET' | 'SERVICECHANNEL';
+}
+export interface Visit {
+  id: string;
+  ticketId: string;
+  workerId: string;
+  worker: Worker;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  outcome: VisitOutcome | null;
+  closedAt: string | null;
+  segments: Segment[];
+  notes?: string | null;
+}
+export interface Charge {
+  id: string;
+  date: string;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  billable: boolean;
+  stage: 'DRAFT' | 'APPROVED' | 'BILLED';
+  item: { code: string; name: string };
+}
+export interface Note {
+  id: string;
+  body: string;
+  visibility: 'INTERNAL' | 'CUSTOMER' | 'SERVICECHANNEL';
+  createdAt: string;
+}
+export interface Ticket {
+  id: string;
+  number: number;
+  accountId: string;
+  siteId: string | null;
+  title: string;
+  description: string | null;
+  resolution: string | null;
+  status: TicketStatus;
+  priority: Priority;
+  source: string;
+  dueAt: string | null;
+  serviceChannelWorkOrderId: number | null;
+  notToExceed: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  account: { id: string; name: string };
+  site: { id: string; name: string; city?: string | null } | null;
+}
+export interface TicketDetail extends Ticket {
+  visits: Visit[];
+  charges: Charge[];
+  notes: Note[];
+}
+export interface DispatchVisit extends Visit {
+  ticket: Pick<Ticket, 'id' | 'number' | 'title' | 'status' | 'priority' | 'serviceChannelWorkOrderId' | 'account' | 'site'>;
+}

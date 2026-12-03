@@ -7,8 +7,10 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { StaffUser } from '@prisma/client';
 import { CurrentStaff, Roles, StaffAuthGuard } from '../common/auth';
 import { PrismaService } from '../common/prisma.service';
@@ -22,6 +24,17 @@ import {
   startSegmentSchema,
 } from './visits.schemas';
 import { VisitsService } from './visits.service';
+
+const dispatchQuery = z
+  .object({
+    from: z.coerce.date(),
+    to: z.coerce.date(),
+    workerId: z.string().uuid().optional(),
+  })
+  .refine((q) => q.to > q.from && q.to.getTime() - q.from.getTime() <= 31 * 864e5, {
+    message: 'Range must be positive and at most 31 days.',
+  });
+type DispatchQuery = z.infer<typeof dispatchQuery>;
 
 @Controller()
 @UseGuards(StaffAuthGuard)
@@ -45,6 +58,41 @@ export class VisitsController {
       await this.prisma.ticket.update({ where: { id: ticketId }, data: { status: 'SCHEDULED' } });
     }
     return visit;
+  }
+
+  /**
+   * Dispatch board: visits scheduled in a time range, plus any visit with a segment still open
+   * (someone on the road or on site right now), whatever day it was scheduled for.
+   */
+  @Get('visits')
+  list(@Query(new ZodPipe(dispatchQuery)) q: DispatchQuery) {
+    return this.prisma.visit.findMany({
+      where: {
+        workerId: q.workerId,
+        OR: [
+          { scheduledStart: { gte: q.from, lt: q.to } },
+          { segments: { some: { endedAt: null } } },
+          { scheduledStart: null, closedAt: null },
+        ],
+      },
+      orderBy: [{ scheduledStart: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        worker: true,
+        segments: { orderBy: { startedAt: 'asc' } },
+        ticket: {
+          select: {
+            id: true,
+            number: true,
+            title: true,
+            status: true,
+            priority: true,
+            serviceChannelWorkOrderId: true,
+            account: { select: { id: true, name: true } },
+            site: { select: { id: true, name: true, city: true } },
+          },
+        },
+      },
+    });
   }
 
   @Get('visits/:id')
