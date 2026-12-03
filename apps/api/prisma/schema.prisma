@@ -268,8 +268,9 @@ model Item {
 /// Someone who logs in to the office app or intranet.
 model StaffUser {
   id               String     @id @default(uuid())
-  /// Subject claim from the identity provider (Keycloak).
-  identitySubject  String     @unique
+  /// Subject claim from the identity provider (Keycloak). Empty until the person first signs in;
+  /// an admin invites staff by email and the first verified sign-in with that email links the account.
+  identitySubject  String?    @unique
   email            String     @unique
   name             String
   role             StaffRole  @default(READ_ONLY)
