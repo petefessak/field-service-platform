@@ -7,13 +7,15 @@ import { PrismaService } from './common/prisma.service';
 import { TokenVerifier } from './common/token-verifier';
 import { HealthController } from './health.controller';
 import { MeController } from './me.controller';
+import { OneStepGpsController } from './onestepgps/onestepgps.controller';
+import { OneStepGpsService } from './onestepgps/onestepgps.service';
 import { TicketsController } from './tickets/tickets.controller';
 import { VisitsController } from './visits/visits.controller';
 import { VisitsService } from './visits/visits.service';
 import { WorkersController } from './workers/workers.controller';
 
 @Module({
-  controllers: [HealthController, MeController, AccountsController, TicketsController, VisitsController, WorkersController],
-  providers: [PrismaService, TokenVerifier, StaffAuthGuard, VisitsService, { provide: APP_FILTER, useClass: DomainErrorFilter }],
+  controllers: [HealthController, MeController, AccountsController, TicketsController, VisitsController, WorkersController, OneStepGpsController],
+  providers: [PrismaService, TokenVerifier, StaffAuthGuard, VisitsService, OneStepGpsService, { provide: APP_FILTER, useClass: DomainErrorFilter }],
 })
 export class AppModule {}

@@ -13,6 +13,7 @@ import {
   ticketStatusAfterVisit,
 } from '@platform/shared';
 import { PrismaService } from '../common/prisma.service';
+import { OneStepGpsService } from '../onestepgps/onestepgps.service';
 import { EndSegmentInput, StartSegmentInput } from './visits.schemas';
 
 type Tx = Prisma.TransactionClient;
@@ -31,7 +32,10 @@ const itemCodeFor = (kind: SegmentKind) =>
 
 @Injectable()
 export class VisitsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gps: OneStepGpsService,
+  ) {}
 
   async startSegment(visitId: string, input: StartSegmentInput, staff: StaffUser, now = new Date()): Promise<SegmentResult> {
     if (input.clientRequestId) {
@@ -52,22 +56,34 @@ export class VisitsService {
       const position = toPosition(input.latitude, input.longitude);
       let startDistanceMeters: number | null = null;
       let outsideGeofence = false;
+      let checkedAt: { lat: number; lng: number } | null = position;
+      let locationSource: 'PHONE' | 'VEHICLE' | null = position ? 'PHONE' : null;
+      let truckNote = '';
       if (input.kind === 'ONSITE') {
         const site = visit.ticket.site;
+        // No phone location (office entry, or location turned off): use the tech's truck GPS at that time.
+        if (!position && site?.geofenceEnabled) {
+          const fix = await this.gps.vehicleFixAt(visit.workerId, at);
+          if (fix) {
+            checkedAt = { lat: fix.lat, lng: fix.lng };
+            locationSource = 'VEHICLE';
+            truckNote = ` (truck ${fix.vehicleName} GPS)`;
+          }
+        }
         const fence = checkGeofence(
           {
             enabled: site?.geofenceEnabled ?? false,
             center: site?.latitude != null && site?.longitude != null ? { lat: site.latitude, lng: site.longitude } : null,
             radiusMeters: site?.geofenceRadiusMeters ?? 200,
           },
-          position,
+          checkedAt,
         );
         if (fence.checked) {
           startDistanceMeters = fence.distanceMeters;
           outsideGeofence = !fence.inside;
-          if (outsideGeofence) warnings.push(`Checked in ${fence.distanceMeters} m from the site; flagged for office review.`);
+          if (outsideGeofence) warnings.push(`Checked in ${fence.distanceMeters} m from the site${truckNote}; flagged for office review.`);
         } else if (fence.reason === 'no-device-location' && site?.geofenceEnabled) {
-          warnings.push('Geofencing is on for this site but no location was sent; flagged for office review.');
+          warnings.push('Geofencing is on for this site but there was no phone or truck location for that time; flagged for office review.');
           outsideGeofence = true;
         }
       }
@@ -77,8 +93,9 @@ export class VisitsService {
           visitId,
           kind: input.kind,
           startedAt: at,
-          startLatitude: position?.lat,
-          startLongitude: position?.lng,
+          startLatitude: checkedAt?.lat,
+          startLongitude: checkedAt?.lng,
+          startLocationSource: locationSource,
           startDistanceMeters,
           outsideGeofence,
           enteredVia: input.channel,

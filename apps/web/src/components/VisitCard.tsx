@@ -80,9 +80,12 @@ export function VisitCard({ visit, onChanged }: { visit: Visit; onChanged: () =>
               </span>
               <span className="muted">{fmtMinutes(minutesBetween(s.startedAt, s.endedAt))}</span>
               {s.enteredVia === 'OFFICE' && <span className="badge">entered by office</span>}
+              {s.startLocationSource === 'VEHICLE' && !s.outsideGeofence && (
+                <span className="badge">truck GPS at site{s.startDistanceMeters != null ? ` (${s.startDistanceMeters} m)` : ''}</span>
+              )}
               {s.outsideGeofence && (
                 <span className="badge flag">
-                  {s.startDistanceMeters != null ? `${s.startDistanceMeters} m from site` : 'no location'}: review
+                  {s.startDistanceMeters != null ? `${s.startDistanceMeters} m from site${s.startLocationSource === 'VEHICLE' ? ' by truck GPS' : ''}` : 'no location'}: review
                 </span>
               )}
             </li>

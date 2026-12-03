@@ -103,6 +103,12 @@ enum EntryChannel {
   SERVICECHANNEL
 }
 
+/// Where a check-in location came from. VEHICLE means the tech's truck GPS (OneStep GPS) at that time.
+enum LocationSource {
+  PHONE
+  VEHICLE
+}
+
 enum ChargeStage {
   DRAFT
   APPROVED
@@ -128,6 +134,7 @@ enum IntegrationSystem {
   CONNECTEAM
   YEASTAR
   EMAIL
+  ONESTEPGPS
 }
 
 enum EventDirection {
@@ -301,6 +308,7 @@ model Worker {
   staffUser          StaffUser?
   visits             Visit[]
   charges            Charge[]
+  vehicle            Vehicle?
 }
 
 model Ticket {
@@ -380,6 +388,8 @@ model TimeSegment {
   endLongitude       Float?
   /// Distance from the site at check-in when geofencing was checked; null when not checked.
   startDistanceMeters Int?
+  /// PHONE when the app sent a location; VEHICLE when the truck GPS was used instead.
+  startLocationSource LocationSource?
   outsideGeofence    Boolean      @default(false)
   enteredVia         EntryChannel @default(MOBILE_APP)
   /// Set when office staff entered the time on the worker's behalf.
@@ -505,4 +515,40 @@ model AuditLog {
   at        DateTime @default(now())
 
   @@index([entity, entityId])
+}
+
+/// A truck tracked by OneStep GPS. Synced from OneStep; the office assigns it to a tech.
+model Vehicle {
+  id              String         @id @default(uuid())
+  provider        String         @default("ONESTEPGPS") @db.VarChar(20)
+  /// OneStep GPS device_id.
+  externalId      String         @unique
+  name            String
+  active          Boolean        @default(true)
+  /// The tech who drives it. One truck per tech.
+  workerId        String?        @unique
+  worker          Worker?        @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  lastLatitude    Float?
+  lastLongitude   Float?
+  /// Speed as OneStep reports it (the account's unit setting, normally mph).
+  lastSpeed       Float?
+  lastHeading     Int?
+  lastReportedAt  DateTime?
+  lastSyncedAt    DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  points          VehiclePoint[]
+}
+
+/// Truck positions kept from each sync, used to check office check-ins against the site.
+model VehiclePoint {
+  id         String   @id @default(uuid())
+  vehicleId  String
+  vehicle    Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  reportedAt DateTime
+  latitude   Float
+  longitude  Float
+  speed      Float?
+
+  @@unique([vehicleId, reportedAt])
 }

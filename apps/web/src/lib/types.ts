@@ -67,6 +67,7 @@ export interface Segment {
   endedAt: string | null;
   outsideGeofence: boolean;
   startDistanceMeters: number | null;
+  startLocationSource?: 'PHONE' | 'VEHICLE' | null;
   enteredVia: 'MOBILE_APP' | 'OFFICE' | 'WORKMARKET' | 'SERVICECHANNEL';
 }
 export interface Visit {
@@ -123,4 +124,26 @@ export interface TicketDetail extends Ticket {
 }
 export interface DispatchVisit extends Visit {
   ticket: Pick<Ticket, 'id' | 'number' | 'title' | 'status' | 'priority' | 'serviceChannelWorkOrderId' | 'account' | 'site'>;
+}
+export interface Vehicle {
+  id: string;
+  externalId: string;
+  name: string;
+  active: boolean;
+  workerId: string | null;
+  worker: { id: string; name: string; type: Worker['type'] } | null;
+  lastLatitude: number | null;
+  lastLongitude: number | null;
+  lastSpeed: number | null;
+  lastHeading: number | null;
+  lastReportedAt: string | null;
+  lastSyncedAt: string | null;
+}
+export interface GpsStatus {
+  configured: boolean;
+  polling: boolean;
+  pollSeconds: number;
+  lastSyncAt: string | null;
+  lastResult: { vehicles: number; newPoints: number } | null;
+  lastError: string | null;
 }

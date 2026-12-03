@@ -5,8 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { PriorityBadge, ScBadge } from '@/components/Badges';
 import { VisitCard } from '@/components/VisitCard';
 import { useAuth } from '@/lib/auth';
-import { fmtMinutes, fmtTime, minutesBetween, OUTCOME_LABEL } from '@/lib/format';
-import type { DispatchVisit, Worker } from '@/lib/types';
+import { ago, fmtMinutes, fmtTime, mapLink, minutesBetween, OUTCOME_LABEL, truckState } from '@/lib/format';
+import type { DispatchVisit, Vehicle, Worker } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -39,6 +39,9 @@ export default function DispatchPage() {
 
   const visits = useLoad(() => api<DispatchVisit[]>(`/visits?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`), [api, from, to, tick]);
   const workers = useLoad(() => api<Worker[]>('/workers'), [api]);
+  // Truck positions from OneStep GPS, when connected. The board works without them.
+  const trucks = useLoad(() => api<Vehicle[]>('/vehicles').catch(() => [] as Vehicle[]), [api, tick]);
+  const truckOf = (workerId: string) => trucks.data?.find((t) => t.workerId === workerId);
 
   // Refresh every minute so the board follows techs checking in from the field.
   useEffect(() => {
@@ -118,6 +121,7 @@ export default function DispatchPage() {
               key={l.worker.id}
               title={l.worker.name}
               subtitle={l.worker.type === 'CONTRACTOR' ? 'WorkMarket' : undefined}
+              truck={truckOf(l.worker.id)}
               visits={l.visits}
               selected={selected}
               onSelect={setSelected}
@@ -133,6 +137,7 @@ export default function DispatchPage() {
 function Lane(props: {
   title: string;
   subtitle?: string;
+  truck?: Vehicle;
   visits: DispatchVisit[];
   selected: string | null;
   onSelect: (id: string) => void;
@@ -146,6 +151,7 @@ function Lane(props: {
         </span>
         <span className="muted">{props.visits.length}</span>
       </h3>
+      {props.truck && <TruckLine truck={props.truck} />}
       {props.visits.length === 0 && <div className="muted small">{props.empty}</div>}
       {props.visits.map((v) => {
         const st = visitState(v);
@@ -174,6 +180,19 @@ function Lane(props: {
           </button>
         );
       })}
+    </div>
+  );
+}
+
+function TruckLine({ truck }: { truck: Vehicle }) {
+  const st = truckState(truck);
+  return (
+    <div className="row small" style={{ gap: 6, marginBottom: 8 }} title={`Truck ${truck.name}, last report ${ago(truck.lastReportedAt)}`}>
+      <span className="muted">{truck.name}</span>
+      <span className={`badge ${st.cls}`}>{st.label}</span>
+      {truck.lastLatitude != null && truck.lastLongitude != null && (
+        <a href={mapLink(truck.lastLatitude, truck.lastLongitude)} target="_blank" rel="noreferrer">map</a>
+      )}
     </div>
   );
 }

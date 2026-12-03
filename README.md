@@ -61,6 +61,18 @@ Tests: `pnpm -r test` (API tests need a `platform_test` database; set `TEST_DATA
 - Leaving site requires an outcome; it sets the ticket status (Completed, Waiting for parts, Return visit, ...).
 - Travel and on-site time each create a draft charge (items `TRAVEL` and `LABOR`), rounded up to 15 minutes.
 
+## OneStep GPS (truck locations)
+
+Set `ONESTEPGPS_API_KEY` on the API server (see `apps/api/.env.example`). The server then pulls every truck's
+latest position from OneStep (`GET /device?latest_point=true`) every 2 minutes and keeps 90 days of positions.
+In the office app, **Trucks** lists them and lets a dispatcher assign each truck to a tech; the dispatch board
+shows each tech's truck as driving or parked.
+
+When someone checks a tech in on site without a phone location (office entry, or location turned off), the
+server looks for that tech's truck position within 5 minutes of the check-in time and checks it against the
+site geofence. Inside: no flag, and the visit shows "truck GPS at site". Outside: flagged with the distance.
+Truck positions are not sent to ServiceChannel; only phone locations are.
+
 ## Not done yet (by phase)
 
 - Production Keycloak: HTTPS, its own database, email server for verification and password resets,
