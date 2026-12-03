@@ -39,6 +39,14 @@ export class OneStepGpsController {
     });
   }
 
+  /** Techs ranked by how close their truck is to the ticket's site, with what each is doing now. */
+  @Get('tickets/:id/nearest-techs')
+  async nearest(@Param('id', ParseUUIDPipe) id: string) {
+    const r = await this.gps.nearestTechs(id);
+    if (!r) throw new HttpException({ code: 'NO_SITE_LOCATION', message: "This ticket's site has no map point (latitude and longitude), so distances can't be worked out." }, 409);
+    return r;
+  }
+
   @Get('integrations/onestepgps')
   status() {
     return this.gps.status();

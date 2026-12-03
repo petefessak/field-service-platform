@@ -6,7 +6,7 @@ import { PriorityBadge, ScBadge } from '@/components/Badges';
 import { VisitCard } from '@/components/VisitCard';
 import { useAuth } from '@/lib/auth';
 import { ago, fmtMinutes, fmtTime, mapLink, minutesBetween, OUTCOME_LABEL, truckState } from '@/lib/format';
-import type { DispatchVisit, Vehicle, Worker } from '@/lib/types';
+import type { DispatchVisit, Ticket, Vehicle, Worker } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -41,6 +41,8 @@ export default function DispatchPage() {
   const workers = useLoad(() => api<Worker[]>('/workers'), [api]);
   // Truck positions from OneStep GPS, when connected. The board works without them.
   const trucks = useLoad(() => api<Vehicle[]>('/vehicles').catch(() => [] as Vehicle[]), [api, tick]);
+  // New calls nobody has been sent to yet.
+  const newCalls = useLoad(() => api<{ items: Ticket[] }>('/tickets?status=NEW&take=50').then((r) => r.items), [api, tick]);
   const truckOf = (workerId: string) => trucks.data?.find((t) => t.workerId === workerId);
 
   // Refresh every minute so the board follows techs checking in from the field.
@@ -115,6 +117,23 @@ export default function DispatchPage() {
         <span className="muted">Loading…</span>
       ) : (
         <div className="board">
+          <div className="lane">
+            <h3><span>New calls</span><span className="muted">{newCalls.data?.length ?? 0}</span></h3>
+            {!newCalls.data?.length && <div className="muted small">Nothing waiting.</div>}
+            {newCalls.data?.map((t) => (
+              <Link key={t.id} href={`/tickets/${t.id}`} className="card" style={{ display: 'block', color: 'inherit' }}>
+                <div className="row spread small">
+                  <span className="muted">Opened {fmtTime(t.createdAt)}</span>
+                  <PriorityBadge priority={t.priority} />
+                </div>
+                <div className="title">#{t.number} {t.title}</div>
+                <div className="small muted">{t.account.name}{t.site && ` · ${t.site.name}`}</div>
+                <div className="small" style={{ marginTop: 6 }}>
+                  <ScBadge wo={t.serviceChannelWorkOrderId} /> <span style={{ color: 'var(--accent)' }}>Find nearest tech ›</span>
+                </div>
+              </Link>
+            ))}
+          </div>
           <Lane title="Not scheduled" visits={lanes.unscheduled} selected={selected} onSelect={setSelected} empty="Nothing waiting." />
           {lanes.people.map((l) => (
             <Lane

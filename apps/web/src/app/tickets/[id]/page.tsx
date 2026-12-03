@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { PriorityBadge, ScBadge, StatusBadge } from '@/components/Badges';
+import { NearestTechs } from '@/components/NearestTechs';
 import { VisitCard } from '@/components/VisitCard';
 import { canDispatch, canEdit, useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime, fromLocalInput, money, STATUS_LABEL } from '@/lib/format';
@@ -91,6 +92,8 @@ export default function TicketPage() {
           </div>
         )}
       </div>
+
+      {canDispatch(me) && !closed && t.site && <NearestTechs ticketId={t.id} onAssigned={() => void reload()} />}
 
       <div className="panel">
         <h2>Visits</h2>

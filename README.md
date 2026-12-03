@@ -71,7 +71,13 @@ shows each tech's truck as driving or parked.
 When someone checks a tech in on site without a phone location (office entry, or location turned off), the
 server looks for that tech's truck position within 5 minutes of the check-in time and checks it against the
 site geofence. Inside: no flag, and the visit shows "truck GPS at site". Outside: flagged with the distance.
-Truck positions are not sent to ServiceChannel; only phone locations are.
+Truck positions are not sent to ServiceChannel; only phone locations are (confirmed by Peter, 3 Dec 2026).
+
+**Routing new calls.** New tickets nobody has been sent to show in the **New calls** lane on the dispatch board.
+A ticket's page lists **Nearest techs**: every tech with a truck, ordered by fresh position, then available
+before busy, then distance to the site. Each row shows miles, a rough drive time (straight line x 1.35 at
+30 mph, `ROUTING_AVG_MPH`), what the tech is doing now, jobs in the next 8 hours, a Google Maps
+**Directions** link from the truck to the site, and **Send now**, which schedules a visit for now.
 
 ## Not done yet (by phase)
 

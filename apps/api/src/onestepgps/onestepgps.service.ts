@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { Candidate, rankTechs, Ranked } from './nearest';
 import { fetchDevices, OneStepConfig, oneStepConfigFromEnv, OneStepDevice } from './onestepgps.client';
 
 export interface SyncResult {
@@ -153,5 +154,49 @@ export class OneStepGpsService implements OnModuleInit, OnModuleDestroy {
       .filter((p): p is NonNullable<typeof p> => !!p)
       .sort((a, b) => Math.abs(a.reportedAt.getTime() - at.getTime()) - Math.abs(b.reportedAt.getTime() - at.getTime()))[0];
     return best ? { lat: best.latitude, lng: best.longitude, reportedAt: best.reportedAt, vehicleName: vehicle.name } : null;
+  }
+
+  /**
+   * Techs whose truck has a known position, ranked for sending to this ticket's site.
+   * Returns null when the ticket's site has no map point.
+   */
+  async nearestTechs(ticketId: string, now = new Date()): Promise<{ site: { name: string; lat: number; lng: number }; techs: Ranked[] } | null> {
+    const ticket = await this.prisma.ticket.findUniqueOrThrow({
+      where: { id: ticketId },
+      include: { site: true, visits: { where: { closedAt: null }, select: { workerId: true } } },
+    });
+    const site = ticket.site;
+    if (site?.latitude == null || site.longitude == null) return null;
+
+    const vehicles = await this.prisma.vehicle.findMany({
+      where: { active: true, workerId: { not: null }, lastLatitude: { not: null }, lastLongitude: { not: null }, lastReportedAt: { not: null }, worker: { active: true } },
+      include: { worker: true },
+    });
+    const workerIds = vehicles.map((v) => v.workerId!);
+    const horizon = new Date(now.getTime() + 8 * 3_600_000);
+    const [open, upcoming] = await Promise.all([
+      this.prisma.timeSegment.findMany({
+        where: { endedAt: null, visit: { workerId: { in: workerIds } } },
+        include: { visit: { select: { workerId: true, ticket: { select: { id: true, number: true, title: true } } } } },
+      }),
+      this.prisma.visit.groupBy({
+        by: ['workerId'],
+        where: { workerId: { in: workerIds }, closedAt: null, scheduledStart: { gte: now, lt: horizon }, segments: { none: {} } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const assigned = new Set(ticket.visits.map((v) => v.workerId));
+    const candidates: Candidate[] = vehicles.map((v) => {
+      const seg = open.find((s) => s.visit.workerId === v.workerId);
+      return {
+        worker: { id: v.worker!.id, name: v.worker!.name },
+        vehicle: { id: v.id, name: v.name, lat: v.lastLatitude!, lng: v.lastLongitude!, speed: v.lastSpeed, reportedAt: v.lastReportedAt! },
+        openSegment: seg ? { kind: seg.kind, startedAt: seg.startedAt, ticket: seg.visit.ticket } : null,
+        upcoming: upcoming.find((u) => u.workerId === v.workerId)?._count._all ?? 0,
+        assignedHere: assigned.has(v.workerId!),
+      };
+    });
+    return { site: { name: site.name, lat: site.latitude, lng: site.longitude }, techs: rankTechs({ lat: site.latitude, lng: site.longitude }, candidates, now) };
   }
 }
