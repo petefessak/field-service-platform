@@ -1,0 +1,507 @@
+// Core data model for the RangerMSP replacement.
+// The business chain is: Account -> Site -> Contract -> Ticket -> Visit -> TimeSegment -> Charge -> QuickBooks invoice.
+// rangerRecId columns hold RangerMSP's 20-character REC IDs so migrated rows can be traced back.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountKind {
+  CUSTOMER
+  VENDOR
+  LEAD
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ScCheckInPermission {
+  XML
+  GPS
+  BOTH
+}
+
+enum ContractType {
+  GLOBAL
+  BLOCK_OF_TIME
+  BLOCK_OF_TICKETS
+  BLOCK_OF_MONEY
+}
+
+enum ItemGroup {
+  LABOR
+  EXPENSE
+  PART
+}
+
+enum StaffRole {
+  ADMIN
+  DISPATCHER
+  BILLING
+  TECH
+  READ_ONLY
+}
+
+enum WorkerType {
+  EMPLOYEE
+  CONTRACTOR
+}
+
+enum TicketStatus {
+  NEW
+  SCHEDULED
+  IN_PROGRESS
+  WAITING_PARTS
+  WAITING_QUOTE
+  RETURN_VISIT
+  COMPLETED
+  CANCELLED
+}
+
+enum TicketPriority {
+  IMMEDIATE
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum TicketSource {
+  MANUAL
+  EMAIL
+  PORTAL
+  PHONE
+  SERVICECHANNEL
+  RECURRING
+  MIGRATED
+}
+
+enum VisitOutcome {
+  CONTINUING
+  COMPLETED
+  RETURN_NEEDED
+  PARTS_ON_ORDER
+  WAITING_FOR_QUOTE
+  CANCELLED
+}
+
+enum SegmentKind {
+  TRAVEL
+  ONSITE
+}
+
+enum EntryChannel {
+  MOBILE_APP
+  OFFICE
+  WORKMARKET
+  SERVICECHANNEL
+}
+
+enum ChargeStage {
+  DRAFT
+  APPROVED
+  BILLED
+}
+
+enum NoteVisibility {
+  INTERNAL
+  CUSTOMER
+  SERVICECHANNEL
+}
+
+enum AssetType {
+  HARDWARE
+  SOFTWARE
+  OTHER
+}
+
+enum IntegrationSystem {
+  SERVICECHANNEL
+  QUICKBOOKS
+  WORKMARKET
+  CONNECTEAM
+  YEASTAR
+  EMAIL
+}
+
+enum EventDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum EventStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+  DEAD
+}
+
+model Account {
+  id                 String              @id @default(uuid())
+  number             Int                 @unique @default(autoincrement())
+  name               String
+  kind               AccountKind         @default(CUSTOMER)
+  status             AccountStatus       @default(ACTIVE)
+  email              String?
+  phone              String?
+  address1           String?
+  address2           String?
+  city               String?
+  state              String?
+  zip                String?
+  country            String?
+  notes              String?
+  taxable            Boolean             @default(false)
+  /// Set for ServiceChannel clients (subscribers).
+  serviceChannelSubscriberId Int?        @unique
+  serviceChannelPermission   ScCheckInPermission?
+  qboCustomerId      String?             @unique
+  rangerRecId        String?             @unique @db.VarChar(20)
+  customFields       Json                @default("{}")
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  sites              Site[]
+  contacts           Contact[]
+  contracts          Contract[]
+  tickets            Ticket[]
+  assets             Asset[]
+  charges            Charge[]
+  accountNotes       Note[]
+
+  @@index([name])
+}
+
+model Contact {
+  id           String   @id @default(uuid())
+  accountId    String
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name         String
+  email        String?
+  phone        String?
+  title        String?
+  isPortalUser Boolean  @default(false)
+  isPortalAdmin Boolean @default(false)
+  active       Boolean  @default(true)
+  rangerRecId  String?  @unique @db.VarChar(20)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  tickets      Ticket[]
+
+  @@index([accountId])
+  @@index([email])
+}
+
+model Site {
+  id                        String   @id @default(uuid())
+  accountId                 String
+  account                   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name                      String
+  address1                  String?
+  address2                  String?
+  city                      String?
+  state                     String?
+  zip                       String?
+  latitude                  Float?
+  longitude                 Float?
+  geofenceEnabled           Boolean  @default(false)
+  geofenceRadiusMeters      Int      @default(200)
+  /// ServiceChannel location ID; incoming work orders are matched to the site by this.
+  serviceChannelLocationId  Int?
+  notes                     String?
+  active                    Boolean  @default(true)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  tickets                   Ticket[]
+  assets                    Asset[]
+
+  @@unique([accountId, serviceChannelLocationId])
+  @@index([accountId])
+}
+
+model Contract {
+  id              String       @id @default(uuid())
+  accountId       String
+  account         Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  name            String
+  type            ContractType @default(GLOBAL)
+  startDate       DateTime     @db.Date
+  endDate         DateTime?    @db.Date
+  autoRenew       Boolean      @default(false)
+  hoursIncluded   Decimal?     @db.Decimal(10, 2)
+  ticketsIncluded Int?
+  amountIncluded  Decimal?     @db.Decimal(12, 2)
+  billable        Boolean      @default(true)
+  rangerRecId     String?      @unique @db.VarChar(20)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  tickets         Ticket[]
+  charges         Charge[]
+
+  @@index([accountId])
+}
+
+model Item {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  name        String
+  group       ItemGroup
+  unitPrice   Decimal   @db.Decimal(12, 2)
+  standardCost Decimal? @db.Decimal(12, 2)
+  unitIsHour  Boolean   @default(false)
+  taxable     Boolean   @default(false)
+  suspended   Boolean   @default(false)
+  qboItemId   String?   @unique
+  rangerRecId String?   @unique @db.VarChar(20)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  charges     Charge[]
+}
+
+/// Someone who logs in to the office app or intranet.
+model StaffUser {
+  id               String     @id @default(uuid())
+  /// Subject claim from the identity provider (Keycloak).
+  identitySubject  String     @unique
+  email            String     @unique
+  name             String
+  role             StaffRole  @default(READ_ONLY)
+  active           Boolean    @default(true)
+  workerId         String?    @unique
+  worker           Worker?    @relation(fields: [workerId], references: [id])
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  managedTickets   Ticket[]   @relation("TicketManager")
+  enteredSegments  TimeSegment[] @relation("SegmentEnteredBy")
+  notes            Note[]
+}
+
+/// Someone who does field work: an employee tech or a WorkMarket contractor.
+model Worker {
+  id                 String     @id @default(uuid())
+  name               String
+  email              String?
+  phone              String?
+  type               WorkerType
+  active             Boolean    @default(true)
+  hourlyRate         Decimal?   @db.Decimal(10, 2)
+  workMarketUserId   String?    @unique
+  connecteamUserId   String?    @unique
+  serviceChannelUserId Int?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+  staffUser          StaffUser?
+  visits             Visit[]
+  charges            Charge[]
+}
+
+model Ticket {
+  id                  String         @id @default(uuid())
+  number              Int            @unique @default(autoincrement())
+  accountId           String
+  account             Account        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  siteId              String?
+  site                Site?          @relation(fields: [siteId], references: [id])
+  contactId           String?
+  contact             Contact?       @relation(fields: [contactId], references: [id])
+  contractId          String?
+  contract            Contract?      @relation(fields: [contractId], references: [id])
+  assetId             String?
+  asset               Asset?         @relation(fields: [assetId], references: [id])
+  managerId           String?
+  manager             StaffUser?     @relation("TicketManager", fields: [managerId], references: [id])
+  title               String
+  description         String?
+  resolution          String?
+  status              TicketStatus   @default(NEW)
+  priority            TicketPriority @default(NORMAL)
+  source              TicketSource   @default(MANUAL)
+  dueAt               DateTime?
+  /// ServiceChannel work order number; set for tickets that came from ServiceChannel.
+  serviceChannelWorkOrderId Int?     @unique
+  notToExceed         Decimal?       @db.Decimal(12, 2)
+  rangerRecId         String?        @unique @db.VarChar(20)
+  customFields        Json           @default("{}")
+  completedAt         DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  visits              Visit[]
+  charges             Charge[]
+  notes               Note[]
+  attachments         Attachment[]
+
+  @@index([accountId, status])
+  @@index([siteId])
+  @@index([status])
+}
+
+/// One trip to a site. A ticket can have several, on the same day or across days.
+model Visit {
+  id              String        @id @default(uuid())
+  ticketId        String
+  ticket          Ticket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  workerId        String
+  worker          Worker        @relation(fields: [workerId], references: [id])
+  scheduledStart  DateTime?
+  scheduledEnd    DateTime?
+  outcome         VisitOutcome?
+  closedAt        DateTime?
+  signatureName   String?
+  signatureUrl    String?
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  segments        TimeSegment[]
+  attachments     Attachment[]
+
+  @@index([ticketId])
+  @@index([workerId, scheduledStart])
+}
+
+/// A travel or on-site check-in/check-out pair within a visit.
+model TimeSegment {
+  id                 String       @id @default(uuid())
+  visitId            String
+  visit              Visit        @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  kind               SegmentKind
+  startedAt          DateTime
+  endedAt            DateTime?
+  startLatitude      Float?
+  startLongitude     Float?
+  endLatitude        Float?
+  endLongitude       Float?
+  /// Distance from the site at check-in when geofencing was checked; null when not checked.
+  startDistanceMeters Int?
+  outsideGeofence    Boolean      @default(false)
+  enteredVia         EntryChannel @default(MOBILE_APP)
+  /// Set when office staff entered the time on the worker's behalf.
+  enteredById        String?
+  enteredBy          StaffUser?   @relation("SegmentEnteredBy", fields: [enteredById], references: [id])
+  /// Client-generated ID so offline retries from the phone are not duplicated.
+  clientRequestId    String?      @unique
+  endClientRequestId String?      @unique
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  charge             Charge?
+
+  @@index([visitId])
+}
+
+model Charge {
+  id             String       @id @default(uuid())
+  accountId      String
+  account        Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  ticketId       String?
+  ticket         Ticket?      @relation(fields: [ticketId], references: [id])
+  contractId     String?
+  contract       Contract?    @relation(fields: [contractId], references: [id])
+  itemId         String
+  item           Item         @relation(fields: [itemId], references: [id])
+  workerId       String?
+  worker         Worker?      @relation(fields: [workerId], references: [id])
+  timeSegmentId  String?      @unique
+  timeSegment    TimeSegment? @relation(fields: [timeSegmentId], references: [id])
+  date           DateTime     @db.Date
+  description    String
+  quantity       Decimal      @db.Decimal(10, 2)
+  unitPrice      Decimal      @db.Decimal(12, 2)
+  billable       Boolean      @default(true)
+  stage          ChargeStage  @default(DRAFT)
+  qboInvoiceId   String?
+  rangerRecId    String?      @unique @db.VarChar(20)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([accountId, stage])
+  @@index([ticketId])
+}
+
+model Asset {
+  id              String    @id @default(uuid())
+  accountId       String
+  account         Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  siteId          String?
+  site            Site?     @relation(fields: [siteId], references: [id])
+  code            String    @unique
+  type            AssetType @default(HARDWARE)
+  name            String
+  manufacturer    String?
+  model           String?
+  serialNumber    String?
+  warrantyExpires DateTime? @db.Date
+  active          Boolean   @default(true)
+  rangerRecId     String?   @unique @db.VarChar(20)
+  customFields    Json      @default("{}")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  tickets         Ticket[]
+}
+
+model Note {
+  id          String         @id @default(uuid())
+  accountId   String?
+  account     Account?       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  ticketId    String?
+  ticket      Ticket?        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId    String?
+  author      StaffUser?     @relation(fields: [authorId], references: [id])
+  body        String
+  visibility  NoteVisibility @default(INTERNAL)
+  createdAt   DateTime       @default(now())
+
+  @@index([ticketId])
+  @@index([accountId])
+}
+
+model Attachment {
+  id          String   @id @default(uuid())
+  ticketId    String?
+  ticket      Ticket?  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  visitId     String?
+  visit       Visit?   @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  fileName    String
+  contentType String
+  storageKey  String
+  sizeBytes   Int
+  createdAt   DateTime @default(now())
+}
+
+/// Integration hub inbox and outbox: every webhook in and API call out is a row here.
+model IntegrationEvent {
+  id           String            @id @default(uuid())
+  system       IntegrationSystem
+  direction    EventDirection
+  eventType    String
+  /// Unique per logical event so retried webhooks and repeated sends are processed once.
+  dedupeKey    String            @unique
+  ticketId     String?
+  payload      Json
+  status       EventStatus       @default(PENDING)
+  attempts     Int               @default(0)
+  nextAttemptAt DateTime         @default(now())
+  lastError    String?
+  processedAt  DateTime?
+  createdAt    DateTime          @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([ticketId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String
+  data      Json     @default("{}")
+  at        DateTime @default(now())
+
+  @@index([entity, entityId])
+}

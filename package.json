@@ -1,0 +1,12 @@
+{
+  "name": "field-service-platform",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "db:up": "docker compose up -d postgres",
+    "api:dev": "pnpm --filter api dev"
+  }
+}
