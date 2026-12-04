@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useEffect, useState } from 'react';
 import { AccountPicker } from '@/components/AccountPicker';
+import { ContactSelect, suggestContact } from '@/components/ContactSelect';
 import { useAuth } from '@/lib/auth';
 import { PRIORITY_LABEL } from '@/lib/format';
 import type { Account, Priority, Ticket } from '@/lib/types';
@@ -13,6 +14,8 @@ function NewTicketForm() {
   const search = useSearchParams();
   const [account, setAccount] = useState<Account | null>(null);
   const [siteId, setSiteId] = useState('');
+  const [contactId, setContactId] = useState('');
+  const [contactTouched, setContactTouched] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<Priority>('NORMAL');
@@ -31,8 +34,20 @@ function NewTicketForm() {
   // Load the full account (with sites) when picked from search.
   const pick = async (a: Account | null) => {
     setSiteId('');
+    setContactId('');
+    setContactTouched(false);
     setAccount(a ? await api<Account>(`/accounts/${a.id}`) : null);
   };
+
+  // One site (often the automatic Main site): choose it and suggest its contact.
+  useEffect(() => {
+    const only = account?.sites?.filter((s) => s.active) ?? [];
+    if (only.length === 1 && !siteId) {
+      setSiteId(only[0].id);
+      setContactId(suggestContact(account?.contacts ?? [], only[0].id, only[0].regionalManagerId));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -45,6 +60,7 @@ function NewTicketForm() {
         body: {
           accountId: account.id,
           siteId: siteId || undefined,
+          contactId: contactId || undefined,
           title,
           description: description || undefined,
           priority,
@@ -73,8 +89,20 @@ function NewTicketForm() {
           </label>
           <label>
             Site
-            <select value={siteId} onChange={(e) => setSiteId(e.target.value)} disabled={!account}>
-              <option value="">{sites.length ? 'Choose a site' : 'No sites on this account'}</option>
+            <select
+              aria-label="Site"
+              value={siteId}
+              onChange={(e) => {
+                setSiteId(e.target.value);
+                // Suggest the site's contact until the dispatcher picks one themselves.
+                if (!contactTouched) {
+                  const site = account?.sites?.find((x) => x.id === e.target.value);
+                  setContactId(suggestContact(account?.contacts ?? [], e.target.value || null, site?.regionalManagerId));
+                }
+              }}
+              disabled={!account}
+            >
+              <option value="">{sites.length ? 'Choose a site' : 'Main site (made from the account address)'}</option>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.siteNumber ? `${s.siteNumber} · ` : ''}
@@ -83,6 +111,21 @@ function NewTicketForm() {
                 </option>
               ))}
             </select>
+          </label>
+          <label>
+            Site contact
+            <ContactSelect
+              contacts={account?.contacts ?? []}
+              siteId={siteId || null}
+              regionalManagerId={account?.sites?.find((x) => x.id === siteId)?.regionalManagerId}
+              directorOfOperationsId={account?.sites?.find((x) => x.id === siteId)?.directorOfOperationsId}
+              value={contactId}
+              onChange={(id) => {
+                setContactId(id);
+                setContactTouched(true);
+              }}
+              disabled={!account}
+            />
           </label>
           <label>
             Priority

@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { PriorityBadge, ScBadge, StatusBadge } from '@/components/Badges';
+import { EmailList, PhoneList } from '@/components/Contacts';
+import { ContactSelect } from '@/components/ContactSelect';
 import { NearestTechs } from '@/components/NearestTechs';
 import { VisitCard } from '@/components/VisitCard';
 import { canDispatch, canEdit, useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime, fromLocalInput, money, STATUS_LABEL } from '@/lib/format';
-import type { TicketDetail, TicketStatus, Worker } from '@/lib/types';
+import type { Account, TicketDetail, TicketStatus, Worker } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
 export default function TicketPage() {
@@ -54,6 +56,10 @@ export default function TicketPage() {
         <div>
           <div className="muted small">Site</div>
           {t.site ? t.site.name : <span className="muted">None</span>}
+        </div>
+        <div>
+          <div className="muted small">Site contact</div>
+          <TicketContact ticket={t} onChanged={() => void reload()} />
         </div>
         <div>
           <div className="muted small">Priority</div>
@@ -233,6 +239,55 @@ function Notes({ ticket, onDone }: { ticket: TicketDetail; onDone: () => void })
           <div style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function TicketContact({ ticket, onChanged }: { ticket: TicketDetail; onChanged: () => void }) {
+  const { api, me } = useAuth();
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const account = useLoad(() => (editing ? api<Account>(`/accounts/${ticket.accountId}`) : Promise.resolve(null)), [api, ticket.accountId, editing]);
+  const c = ticket.contact;
+
+  if (editing) {
+    return (
+      <div>
+        {error && <div className="alert error">{error}</div>}
+        <ContactSelect
+          contacts={account.data?.contacts ?? []}
+          siteId={ticket.siteId}
+          regionalManagerId={ticket.site?.regionalManagerId}
+          directorOfOperationsId={ticket.site?.directorOfOperationsId}
+          value={ticket.contactId ?? ''}
+          disabled={!account.data}
+          onChange={async (id) => {
+            try {
+              await api(`/tickets/${ticket.id}`, { method: 'PATCH', body: { contactId: id || null } });
+              setEditing(false);
+              onChanged();
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+        />{' '}
+        <button className="link-btn" onClick={() => setEditing(false)}>Cancel</button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      {c ? (
+        <>
+          <strong>{c.name}</strong>
+          {c.title && <span className="muted"> · {c.title}</span>}
+          <PhoneList phones={c.phones} />
+          <EmailList emails={c.emails} />
+        </>
+      ) : (
+        <span className="muted">None</span>
+      )}
+      {canEdit(me) && <> <button className="link-btn" onClick={() => setEditing(true)}>Change</button></>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ const LINKS = [
   { href: '/accounts', label: 'Accounts' },
   { href: '/workers', label: 'Techs and contractors' },
   { href: '/trucks', label: 'Trucks' },
+  { href: '/regions', label: 'Regions' },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {

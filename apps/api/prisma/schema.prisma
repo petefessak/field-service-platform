@@ -201,9 +201,22 @@ model Contact {
   accountId    String
   account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   name         String
+  /// Copy of the primary email and phone below, kept by the server for lists and lookups.
   email        String?
   phone        String?
+  emails       ContactEmail[]
+  phones       ContactPhone[]
   title        String?
+  /// The account's main contact. At most one per account.
+  isPrimary    Boolean  @default(false)
+  notes        String?
+  /// Sites this contact is responsible for (e.g. a store manager, or a district manager over several stores).
+  /// No sites means an account-level contact.
+  sites        Site[]   @relation("ContactSites")
+  /// Sites where this person is the regional manager.
+  managedSites Site[]   @relation("SiteRegionalManager")
+  /// Sites where this person is the director of operations.
+  directedSites Site[]  @relation("SiteDirectorOfOperations")
   isPortalUser Boolean  @default(false)
   isPortalAdmin Boolean @default(false)
   active       Boolean  @default(true)
@@ -221,6 +234,9 @@ model Site {
   accountId                 String
   account                   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   name                      String
+  /// Made automatically from the account's address for accounts with no sites. Its address follows the
+  /// account's address until someone edits the site's address separately.
+  isMain                    Boolean  @default(false)
   /// The client's own ID for the site, e.g. store number "1042" or "NJ-07". Text, unique within the client.
   siteNumber                String?  @db.VarChar(50)
   address1                  String?
@@ -232,6 +248,16 @@ model Site {
   longitude                 Float?
   geofenceEnabled           Boolean  @default(false)
   geofenceRadiusMeters      Int      @default(200)
+  /// Region from the company's pick list (e.g. Midwest, East Coast).
+  regionId                  String?
+  region                    Region?  @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  /// The client's regional (district) manager for this site: one of the account's contacts.
+  /// They count as one of the site's contacts.
+  regionalManagerId         String?
+  regionalManager           Contact? @relation("SiteRegionalManager", fields: [regionalManagerId], references: [id], onDelete: SetNull)
+  /// The client's director of operations for this site: one of the account's contacts. Also a site contact.
+  directorOfOperationsId    String?
+  directorOfOperations      Contact? @relation("SiteDirectorOfOperations", fields: [directorOfOperationsId], references: [id], onDelete: SetNull)
   /// ServiceChannel location ID; incoming work orders are matched to the site by this.
   serviceChannelLocationId  Int?
   notes                     String?
@@ -240,6 +266,7 @@ model Site {
   updatedAt                 DateTime @updatedAt
   tickets                   Ticket[]
   assets                    Asset[]
+  contacts                  Contact[] @relation("ContactSites")
 
   @@unique([accountId, serviceChannelLocationId])
   @@unique([accountId, siteNumber])
@@ -564,4 +591,48 @@ model VehiclePoint {
   speed      Float?
 
   @@unique([vehicleId, reportedAt])
+}
+
+enum ContactMethodLabel {
+  MOBILE
+  OFFICE
+  HOME
+  FAX
+  OTHER
+}
+
+model ContactPhone {
+  id        String             @id @default(uuid())
+  contactId String
+  contact   Contact            @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  label     ContactMethodLabel @default(OFFICE)
+  number    String             @db.VarChar(50)
+  extension String?            @db.VarChar(20)
+  isPrimary Boolean            @default(false)
+  position  Int                @default(0)
+
+  @@index([contactId])
+}
+
+model ContactEmail {
+  id        String             @id @default(uuid())
+  contactId String
+  contact   Contact            @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  label     ContactMethodLabel @default(OFFICE)
+  address   String             @db.VarChar(320)
+  isPrimary Boolean            @default(false)
+  position  Int                @default(0)
+
+  @@index([contactId])
+  @@index([address])
+}
+
+/// Pick list of regions for sites. The office adds and renames them; inactive ones stay on old sites.
+model Region {
+  id        String   @id @default(uuid())
+  name      String   @unique @db.VarChar(100)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  sites     Site[]
 }

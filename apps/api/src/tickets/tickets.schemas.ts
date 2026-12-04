@@ -25,6 +25,8 @@ export const updateTicketSchema = createTicketSchema
   .extend({
     status: z.enum(TICKET_STATUSES).optional(),
     resolution: z.string().max(20000).optional(),
+    /// null removes the ticket's contact.
+    contactId: z.string().uuid().nullable().optional(),
   });
 export type UpdateTicketInput = z.infer<typeof updateTicketSchema>;
 

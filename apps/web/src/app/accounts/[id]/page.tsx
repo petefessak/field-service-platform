@@ -4,21 +4,13 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { ScBadge, StatusBadge } from '@/components/Badges';
+import { Contact, Contacts } from '@/components/Contacts';
 import { canDispatch, canEdit, useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import { blanksToNull, compact, intOrUndef } from '@/lib/form';
-import type { Account, Site, Ticket } from '@/lib/types';
+import type { Account, Region, Site, Ticket } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
-interface Contact {
-  id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  title: string | null;
-  isPortalUser: boolean;
-  active: boolean;
-}
 interface AccountDetail extends Account {
   sites: Site[];
   contacts: Contact[];
@@ -95,6 +87,7 @@ export default function AccountPage() {
         {(addingSite || editSite) && (
           <SiteForm
             accountId={a.id}
+            contacts={a.contacts}
             site={editSite}
             onDone={() => { setAddingSite(false); setEditSite(null); void acct.reload(); }}
           />
@@ -106,6 +99,9 @@ export default function AccountPage() {
                 <th>Site ID</th>
                 <th>Name</th>
                 <th>Address</th>
+                <th>Region</th>
+                <th>Managers</th>
+                <th>Contacts</th>
                 <th>Geofence</th>
                 <th>SC location</th>
                 <th></th>
@@ -115,8 +111,21 @@ export default function AccountPage() {
               {a.sites.map((s) => (
                 <tr key={s.id} className={s.active ? '' : 'muted'}>
                   <td>{s.siteNumber}</td>
-                  <td>{s.name}{!s.active && ' (inactive)'}</td>
+                  <td>
+                    {s.name}
+                    {s.isMain && <> <span className="badge" title="Made from the account address; follows it until edited">Main</span></>}
+                    {!s.active && ' (inactive)'}
+                  </td>
                   <td>{[s.address1, s.city, s.state, s.zip].filter(Boolean).join(', ')}</td>
+                  <td className="small">{s.region?.name ?? <span className="muted">None</span>}</td>
+                  <td className="small">
+                    {s.regionalManager && <div>Regional: {s.regionalManager.name}</div>}
+                    {s.directorOfOperations && <div>Director of ops: {s.directorOfOperations.name}</div>}
+                    {!s.regionalManager && !s.directorOfOperations && <span className="muted">None</span>}
+                  </td>
+                  <td className="small">
+                    {a.contacts.filter((c) => c.active && c.sites.some((x) => x.id === s.id)).map((c) => c.name).join(', ') || <span className="muted">Account contacts</span>}
+                  </td>
                   <td>
                     {s.geofenceEnabled
                       ? s.latitude != null ? `${s.geofenceRadiusMeters} m` : <span className="badge flag">On, but no map point</span>
@@ -133,21 +142,7 @@ export default function AccountPage() {
         )}
       </div>
 
-      {a.contacts.length > 0 && (
-        <div className="panel">
-          <h2>Contacts</h2>
-          <table>
-            <thead><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Portal</th></tr></thead>
-            <tbody>
-              {a.contacts.map((c) => (
-                <tr key={c.id} className={c.active ? '' : 'muted'}>
-                  <td>{c.name}</td><td>{c.title}</td><td>{c.email}</td><td>{c.phone}</td><td>{c.isPortalUser ? 'Yes' : ''}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <Contacts accountId={a.id} contacts={a.contacts} sites={a.sites} onChanged={() => void acct.reload()} />
 
       <div className="panel">
         <div className="row spread">
@@ -288,7 +283,7 @@ function EditAccount({ account, onDone }: { account: Account; onDone: () => void
   );
 }
 
-function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site | null; onDone: () => void }) {
+function SiteForm({ accountId, contacts, site, onDone }: { accountId: string; contacts: Contact[]; site: Site | null; onDone: () => void }) {
   const { api } = useAuth();
   const [f, setF] = useState({
     name: site?.name ?? '',
@@ -302,8 +297,24 @@ function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site |
     geofenceEnabled: site?.geofenceEnabled ?? false,
     geofenceRadiusMeters: (site?.geofenceRadiusMeters ?? 200).toString(),
     serviceChannelLocationId: site?.serviceChannelLocationId?.toString() ?? '',
+    regionalManagerId: site?.regionalManagerId ?? '',
+    directorOfOperationsId: site?.directorOfOperationsId ?? '',
+    regionId: site?.regionId ?? '',
     active: site?.active ?? true,
   });
+  const regions = useLoad(() => api<Region[]>('/regions'), [api]);
+  const [newRegion, setNewRegion] = useState<string | null>(null);
+  const addRegion = async () => {
+    if (!newRegion?.trim()) return;
+    try {
+      const r = await api<Region>('/regions', { method: 'POST', body: { name: newRegion.trim() } });
+      await regions.reload();
+      setF((x) => ({ ...x, regionId: r.id }));
+      setNewRegion(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -327,6 +338,9 @@ function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site |
     });
     // Clearing the box on an existing site removes the ID (compact would drop the null).
     if (!f.siteNumber.trim() && site?.siteNumber) Object.assign(body, { siteNumber: null });
+    if (!f.regionalManagerId && site?.regionalManagerId) Object.assign(body, { regionalManagerId: null });
+    if (!f.directorOfOperationsId && site?.directorOfOperationsId) Object.assign(body, { directorOfOperationsId: null });
+    if (!f.regionId && site?.regionId) Object.assign(body, { regionId: null });
     try {
       await api(site ? `/sites/${site.id}` : `/accounts/${accountId}/sites`, { method: site ? 'PATCH' : 'POST', body });
       onDone();
@@ -347,6 +361,31 @@ function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site |
         <label>City<input value={f.city} onChange={set('city')} /></label>
         <label>State<input value={f.state} onChange={set('state')} /></label>
         <label>ZIP<input value={f.zip} onChange={set('zip')} /></label>
+        <label>
+          Region
+          {newRegion === null ? (
+            <select
+              aria-label="Region"
+              value={f.regionId}
+              onChange={(e) => (e.target.value === '__new' ? setNewRegion('') : setF({ ...f, regionId: e.target.value }))}
+            >
+              <option value="">None</option>
+              {site?.region && !regions.data?.some((r) => r.id === site.region!.id) && <option value={site.region.id}>{site.region.name} (turned off)</option>}
+              {regions.data?.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+              <option value="__new">+ New region…</option>
+            </select>
+          ) : (
+            <span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+              <input autoFocus aria-label="New region name" value={newRegion} onChange={(e) => setNewRegion(e.target.value)} placeholder="e.g. Pacific Northwest" />
+              <button type="button" onClick={() => void addRegion()}>Add</button>
+              <button type="button" className="link-btn" onClick={() => setNewRegion(null)}>Cancel</button>
+            </span>
+          )}
+        </label>
+        <SiteRoleSelect label="Regional manager" contacts={contacts} value={f.regionalManagerId} onChange={(v) => setF({ ...f, regionalManagerId: v })} />
+        <SiteRoleSelect label="Director of operations" contacts={contacts} value={f.directorOfOperationsId} onChange={(v) => setF({ ...f, directorOfOperationsId: v })} />
         <label>ServiceChannel location ID<input inputMode="numeric" pattern="\d*" value={f.serviceChannelLocationId} onChange={set('serviceChannelLocationId')} /></label>
         <label>Latitude<input inputMode="decimal" value={f.latitude} onChange={set('latitude')} placeholder="40.7128" /></label>
         <label>Longitude<input inputMode="decimal" value={f.longitude} onChange={set('longitude')} placeholder="-74.0060" /></label>
@@ -369,5 +408,22 @@ function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site |
         <button type="button" onClick={onDone}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+/** Picks one of the account's contacts for a role on a site. */
+function SiteRoleSelect({ label, contacts, value, onChange }: { label: string; contacts: Contact[]; value: string; onChange: (id: string) => void }) {
+  return (
+    <label>
+      {label}
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{contacts.length ? 'None' : 'Add them under Contacts first'}</option>
+        {contacts
+          .filter((c) => c.active || c.id === value)
+          .map((c) => (
+            <option key={c.id} value={c.id}>{[c.name, c.title].filter(Boolean).join(' · ')}</option>
+          ))}
+      </select>
+    </label>
   );
 }

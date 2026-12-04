@@ -60,6 +60,10 @@ export const createSiteSchema = z.object({
   name: z.string().min(1).max(200),
   /// The client's own site or store ID.
   siteNumber: z.string().trim().min(1).max(50).optional(),
+  regionId: z.string().uuid().optional(),
+  /// Contacts on the same account.
+  regionalManagerId: z.string().uuid().optional(),
+  directorOfOperationsId: z.string().uuid().optional(),
   ...address,
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
@@ -72,5 +76,52 @@ export type CreateSiteInput = z.infer<typeof createSiteSchema>;
 
 export const updateSiteSchema = createSiteSchema
   .partial()
-  .extend({ siteNumber: z.string().trim().min(1).max(50).nullable().optional(), active: z.boolean().optional() });
+  .extend({
+    siteNumber: z.string().trim().min(1).max(50).nullable().optional(),
+    regionalManagerId: z.string().uuid().nullable().optional(),
+    directorOfOperationsId: z.string().uuid().nullable().optional(),
+    regionId: z.string().uuid().nullable().optional(),
+    active: z.boolean().optional(),
+  });
 export type UpdateSiteInput = z.infer<typeof updateSiteSchema>;
+
+const LABELS = ['MOBILE', 'OFFICE', 'HOME', 'FAX', 'OTHER'] as const;
+const phoneSchema = z.object({
+  label: z.enum(LABELS).default('OFFICE'),
+  number: z.string().trim().min(1).max(50),
+  extension: z.string().trim().max(20).optional(),
+  isPrimary: z.boolean().optional(),
+});
+const emailSchema = z.object({
+  label: z.enum(LABELS).default('OFFICE'),
+  address: z.string().trim().email().max(320),
+  isPrimary: z.boolean().optional(),
+});
+export type PhoneInput = z.infer<typeof phoneSchema>;
+export type EmailInput = z.infer<typeof emailSchema>;
+
+export const createContactSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  title: z.string().max(100).optional(),
+  /// Any number of labeled numbers and addresses; one of each is primary (the first if none is marked).
+  phones: z.array(phoneSchema).max(20).optional(),
+  emails: z.array(emailSchema).max(20).optional(),
+  notes: z.string().max(10000).optional(),
+  isPrimary: z.boolean().optional(),
+  /// Sites this person is responsible for; empty or missing = account-level contact.
+  siteIds: z.array(z.string().uuid()).max(500).optional(),
+});
+export type CreateContactInput = z.infer<typeof createContactSchema>;
+
+/** Lists, when sent, replace the contact's numbers or addresses. */
+export const updateContactSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  title: z.string().max(100).nullable().optional(),
+  phones: z.array(phoneSchema).max(20).optional(),
+  emails: z.array(emailSchema).max(20).optional(),
+  notes: z.string().max(10000).nullable().optional(),
+  isPrimary: z.boolean().optional(),
+  active: z.boolean().optional(),
+  siteIds: z.array(z.string().uuid()).max(500).optional(),
+});
+export type UpdateContactInput = z.infer<typeof updateContactSchema>;

@@ -24,6 +24,7 @@ export interface Site {
   accountId: string;
   name: string;
   siteNumber?: string | null;
+  isMain?: boolean;
   address1?: string | null;
   address2?: string | null;
   city?: string | null;
@@ -34,6 +35,12 @@ export interface Site {
   geofenceEnabled: boolean;
   geofenceRadiusMeters: number;
   serviceChannelLocationId?: number | null;
+  regionId?: string | null;
+  region?: { id: string; name: string } | null;
+  regionalManagerId?: string | null;
+  regionalManager?: { id: string; name: string; title: string | null; phone: string | null } | null;
+  directorOfOperationsId?: string | null;
+  directorOfOperations?: { id: string; name: string; title: string | null; phone: string | null } | null;
   active: boolean;
 }
 export interface Account {
@@ -63,6 +70,7 @@ export interface Account {
   serviceChannelSubscriberId?: number | null;
   serviceChannelPermission?: 'XML' | 'GPS' | 'BOTH' | null;
   sites?: Site[];
+  contacts?: import('@/components/Contacts').Contact[];
 }
 export interface Worker {
   id: string;
@@ -128,7 +136,9 @@ export interface Ticket {
   createdAt: string;
   completedAt: string | null;
   account: { id: string; name: string };
-  site: { id: string; name: string; city?: string | null } | null;
+  site: { id: string; name: string; city?: string | null; regionalManagerId?: string | null; directorOfOperationsId?: string | null } | null;
+  contactId?: string | null;
+  contact?: Pick<import('@/components/Contacts').Contact, 'id' | 'name' | 'title' | 'email' | 'phone' | 'phones' | 'emails'> | null;
 }
 export interface TicketDetail extends Ticket {
   visits: Visit[];
@@ -159,4 +169,11 @@ export interface GpsStatus {
   lastSyncAt: string | null;
   lastResult: { vehicles: number; newPoints: number } | null;
   lastError: string | null;
+}
+export interface Region {
+  id: string;
+  name: string;
+  active: boolean;
+  sortOrder: number;
+  _count?: { sites: number };
 }
