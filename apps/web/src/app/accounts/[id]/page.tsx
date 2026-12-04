@@ -6,7 +6,7 @@ import { FormEvent, useState } from 'react';
 import { ScBadge, StatusBadge } from '@/components/Badges';
 import { canDispatch, canEdit, useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
-import { compact, intOrUndef } from '@/lib/form';
+import { blanksToNull, compact, intOrUndef } from '@/lib/form';
 import type { Account, Site, Ticket } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
@@ -67,7 +67,18 @@ export default function AccountPage() {
           <Field label="Status">{a.status === 'ACTIVE' ? 'Active' : 'Inactive'}</Field>
           <Field label="Phone">{a.phone}</Field>
           <Field label="Email">{a.email}</Field>
-          <Field label="Address">{[a.address1, a.city, a.state, a.zip].filter(Boolean).join(', ')}</Field>
+          <Field label="Address">{[a.address1, a.address2, a.city, a.state, a.zip].filter(Boolean).join(', ')}</Field>
+          <Field label="Billing address">
+            {a.billingSameAsMain !== false ? (
+              <span className="muted">Same as main address</span>
+            ) : (
+              <>
+                {a.billingName && <div>Attn: {a.billingName}</div>}
+                <div>{[a.billingAddress1, a.billingAddress2, a.billingCity, a.billingState, a.billingZip, a.billingCountry].filter(Boolean).join(', ')}</div>
+                {a.billingEmail && <div className="small">Invoices to {a.billingEmail}</div>}
+              </>
+            )}
+          </Field>
           <Field label="ServiceChannel subscriber">{a.serviceChannelSubscriberId ?? 'Not a ServiceChannel client'}</Field>
           <Field label="ServiceChannel check-in sends">
             {a.serviceChannelPermission ? PERMISSION_LABEL[a.serviceChannelPermission] : a.serviceChannelSubscriberId ? <span className="badge flag">Not set: check-ins will not be sent</span> : ''}
@@ -92,6 +103,7 @@ export default function AccountPage() {
           <table>
             <thead>
               <tr>
+                <th>Site ID</th>
                 <th>Name</th>
                 <th>Address</th>
                 <th>Geofence</th>
@@ -102,6 +114,7 @@ export default function AccountPage() {
             <tbody>
               {a.sites.map((s) => (
                 <tr key={s.id} className={s.active ? '' : 'muted'}>
+                  <td>{s.siteNumber}</td>
                   <td>{s.name}{!s.active && ' (inactive)'}</td>
                   <td>{[s.address1, s.city, s.state, s.zip].filter(Boolean).join(', ')}</td>
                   <td>
@@ -187,7 +200,16 @@ function EditAccount({ account, onDone }: { account: Account; onDone: () => void
     notes: account.notes ?? '',
     serviceChannelSubscriberId: account.serviceChannelSubscriberId?.toString() ?? '',
     serviceChannelPermission: account.serviceChannelPermission ?? '',
+    billingName: account.billingName ?? '',
+    billingEmail: account.billingEmail ?? '',
+    billingAddress1: account.billingAddress1 ?? '',
+    billingAddress2: account.billingAddress2 ?? '',
+    billingCity: account.billingCity ?? '',
+    billingState: account.billingState ?? '',
+    billingZip: account.billingZip ?? '',
+    billingCountry: account.billingCountry ?? '',
   });
+  const [billingSame, setBillingSame] = useState(account.billingSameAsMain !== false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -199,7 +221,8 @@ function EditAccount({ account, onDone }: { account: Account; onDone: () => void
     try {
       await api(`/accounts/${account.id}`, {
         method: 'PATCH',
-        body: compact({ ...f, serviceChannelSubscriberId: intOrUndef(f.serviceChannelSubscriberId) }),
+        // Blank fields are sent as null so clearing a box clears the value.
+        body: { ...blanksToNull({ ...f, serviceChannelSubscriberId: intOrUndef(f.serviceChannelSubscriberId) }), billingSameAsMain: billingSame },
       });
       onDone();
     } catch (err) {
@@ -238,6 +261,24 @@ function EditAccount({ account, onDone }: { account: Account; onDone: () => void
           </select>
         </label>
       </div>
+      <h2 style={{ marginTop: 16 }}>Billing address</h2>
+      <label style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <input type="checkbox" checked={billingSame} onChange={(e) => setBillingSame(e.target.checked)} />
+        Send invoices to the main address
+      </label>
+      {!billingSame && (
+        <div className="grid3" style={{ marginTop: 8 }}>
+          <label>Attention<input value={f.billingName} onChange={set('billingName')} placeholder="e.g. Accounts Payable" /></label>
+          <label>Invoice email<input type="email" value={f.billingEmail} onChange={set('billingEmail')} /></label>
+          <span />
+          <label>Address<input required value={f.billingAddress1} onChange={set('billingAddress1')} /></label>
+          <label>Address line 2<input value={f.billingAddress2} onChange={set('billingAddress2')} /></label>
+          <label>City<input value={f.billingCity} onChange={set('billingCity')} /></label>
+          <label>State<input value={f.billingState} onChange={set('billingState')} /></label>
+          <label>ZIP<input value={f.billingZip} onChange={set('billingZip')} /></label>
+          <label>Country<input value={f.billingCountry} onChange={set('billingCountry')} /></label>
+        </div>
+      )}
       <label style={{ marginTop: 12 }}>Notes<textarea rows={3} value={f.notes} onChange={set('notes')} /></label>
       <div className="row" style={{ marginTop: 12 }}>
         <button className="primary" disabled={busy}>Save</button>
@@ -251,6 +292,7 @@ function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site |
   const { api } = useAuth();
   const [f, setF] = useState({
     name: site?.name ?? '',
+    siteNumber: site?.siteNumber ?? '',
     address1: site?.address1 ?? '',
     city: site?.city ?? '',
     state: site?.state ?? '',
@@ -283,6 +325,8 @@ function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site |
       serviceChannelLocationId: intOrUndef(f.serviceChannelLocationId),
       active: site ? f.active : undefined,
     });
+    // Clearing the box on an existing site removes the ID (compact would drop the null).
+    if (!f.siteNumber.trim() && site?.siteNumber) Object.assign(body, { siteNumber: null });
     try {
       await api(site ? `/sites/${site.id}` : `/accounts/${accountId}/sites`, { method: site ? 'PATCH' : 'POST', body });
       onDone();
@@ -297,7 +341,8 @@ function SiteForm({ accountId, site, onDone }: { accountId: string; site: Site |
       <h2>{site ? `Edit ${site.name}` : 'New site'}</h2>
       {error && <div className="alert error">{error}</div>}
       <div className="grid3">
-        <label>Name<input required value={f.name} onChange={set('name')} placeholder="e.g. Store 1042" /></label>
+        <label>Site ID<input value={f.siteNumber} onChange={set('siteNumber')} maxLength={50} placeholder="The client's number, e.g. 1042" /></label>
+        <label>Name<input required value={f.name} onChange={set('name')} placeholder="e.g. Downtown store" /></label>
         <label>Address<input value={f.address1} onChange={set('address1')} /></label>
         <label>City<input value={f.city} onChange={set('city')} /></label>
         <label>State<input value={f.state} onChange={set('state')} /></label>

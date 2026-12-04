@@ -164,6 +164,16 @@ model Account {
   state              String?
   zip                String?
   country            String?
+  /// Where invoices go. When billingSameAsMain is true the main address above is used and these are ignored.
+  billingSameAsMain  Boolean             @default(true)
+  billingName        String?
+  billingEmail       String?
+  billingAddress1    String?
+  billingAddress2    String?
+  billingCity        String?
+  billingState       String?
+  billingZip         String?
+  billingCountry     String?
   notes              String?
   taxable            Boolean             @default(false)
   /// Set for ServiceChannel clients (subscribers).
@@ -211,6 +221,8 @@ model Site {
   accountId                 String
   account                   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   name                      String
+  /// The client's own ID for the site, e.g. store number "1042" or "NJ-07". Text, unique within the client.
+  siteNumber                String?  @db.VarChar(50)
   address1                  String?
   address2                  String?
   city                      String?
@@ -230,6 +242,7 @@ model Site {
   assets                    Asset[]
 
   @@unique([accountId, serviceChannelLocationId])
+  @@unique([accountId, siteNumber])
   @@index([accountId])
 }
 

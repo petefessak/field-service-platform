@@ -123,3 +123,56 @@ describe('moving visits on the dispatch board', () => {
     expect(refused.body.message).toContain('already checked in');
   });
 });
+
+describe('account billing address', () => {
+  it('stores a separate billing address and lets fields be cleared', async () => {
+    const dispatcher = await makeStaff(prisma, 'DISPATCHER');
+    const h = { 'x-staff-id': dispatcher.id };
+    const srv = app.getHttpServer();
+    const a = await request(srv)
+      .post('/api/accounts')
+      .set(h)
+      .send({ name: 'Acme', phone: '555-0100', address1: '1 Main St', city: 'Newark', state: 'NJ', zip: '07102' })
+      .expect(201);
+    expect(a.body.billingSameAsMain).toBe(true);
+
+    const billed = await request(srv)
+      .patch(`/api/accounts/${a.body.id}`)
+      .set(h)
+      .send({
+        billingSameAsMain: false,
+        billingName: 'Accounts Payable',
+        billingEmail: 'ap@acme.test',
+        billingAddress1: 'PO Box 77',
+        billingCity: 'Dallas',
+        billingState: 'TX',
+        billingZip: '75201',
+      })
+      .expect(200);
+    expect(billed.body).toMatchObject({ billingSameAsMain: false, billingName: 'Accounts Payable', billingCity: 'Dallas', address1: '1 Main St' });
+
+    const cleared = await request(srv).patch(`/api/accounts/${a.body.id}`).set(h).send({ phone: null, billingName: null }).expect(200);
+    expect(cleared.body).toMatchObject({ phone: null, billingName: null, billingCity: 'Dallas' });
+
+    await request(srv).patch(`/api/accounts/${a.body.id}`).set(h).send({ billingEmail: 'not-an-email' }).expect(400);
+  });
+});
+
+describe('site ID', () => {
+  it('stores the client site ID, unique within the client', async () => {
+    const dispatcher = await makeStaff(prisma, 'DISPATCHER');
+    const h = { 'x-staff-id': dispatcher.id };
+    const srv = app.getHttpServer();
+    const [a, b] = await Promise.all(
+      ['Acme', 'Bravo'].map((name) => request(srv).post('/api/accounts').set(h).send({ name }).expect(201)),
+    );
+    const s = await request(srv).post(`/api/accounts/${a.body.id}/sites`).set(h).send({ name: 'Downtown', siteNumber: ' NJ-1042 ' }).expect(201);
+    expect(s.body.siteNumber).toBe('NJ-1042');
+    const dup = await request(srv).post(`/api/accounts/${a.body.id}/sites`).set(h).send({ name: 'Other', siteNumber: 'NJ-1042' }).expect(409);
+    expect(dup.body.code).toBe('DUPLICATE');
+    // Another client may use the same number.
+    await request(srv).post(`/api/accounts/${b.body.id}/sites`).set(h).send({ name: 'Store', siteNumber: 'NJ-1042' }).expect(201);
+    const cleared = await request(srv).patch(`/api/sites/${s.body.id}`).set(h).send({ siteNumber: null }).expect(200);
+    expect(cleared.body.siteNumber).toBeNull();
+  });
+});

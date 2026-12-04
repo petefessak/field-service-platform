@@ -77,6 +77,7 @@ function NewTicketForm() {
               <option value="">{sites.length ? 'Choose a site' : 'No sites on this account'}</option>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
+                  {s.siteNumber ? `${s.siteNumber} · ` : ''}
                   {s.name}
                   {s.city ? `, ${s.city}` : ''}
                 </option>
